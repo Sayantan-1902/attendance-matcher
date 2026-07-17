@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Attendance Matcher — Zoom × Lead Data</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+<style>
+  :root{
+    --ink:#16181d;
+    --paper:#f7f8fa;
+    --card:#ffffff;
+    --line:#e3e6ec;
+    --cobalt:#2743e0;
+    --cobalt-soft:#eef1ff;
+    --green:#0e8a5f;
+    --green-soft:#e7f6f0;
+    --red:#c23b3b;
+    --red-soft:#fbeeee;
+    --amber:#9a6b00;
+    --amber-soft:#fdf4dd;
+    --mut:#6b7280;
+    --mono:"SF Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--paper);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI",Inter,Roboto,sans-serif;padding-bottom:80px}
+  .wrap{max-width:1080px;margin:0 auto;padding:0 20px}
+
+  header{border-bottom:1px solid var(--line);background:var(--card);padding:26px 0 22px;margin-bottom:28px}
+  header .wrap{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  h1{font-size:21px;font-weight:700;letter-spacing:-.02em}
+  h1 .x{color:var(--cobalt)}
+  .sub{color:var(--mut);font-size:13px;font-family:var(--mono)}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  @media(max-width:760px){.grid{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px}
+  .card h2{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.09em;color:var(--mut);margin-bottom:14px}
+  .card h2 .step{display:inline-flex;align-items:center;justify-content:center;width:20px;height:20px;border-radius:50%;background:var(--cobalt);color:#fff;font-size:11px;margin-right:8px;vertical-align:-4px}
+
+  .drop{border:1.5px dashed var(--line);border-radius:8px;padding:22px;text-align:center;cursor:pointer;transition:.15s;color:var(--mut);font-size:14px}
+  .drop:hover,.drop.over{border-color:var(--cobalt);background:var(--cobalt-soft);color:var(--cobalt)}
+  .drop.loaded{border-style:solid;border-color:var(--green);background:var(--green-soft);color:var(--green)}
+  .drop b{display:block;color:inherit;font-weight:600;margin-bottom:2px}
+  .drop small{font-size:12px}
+  input[type=file]{display:none}
+
+  .maps{margin-top:14px;display:none}
+  .maps.show{display:block}
+  .maprow{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+  .maprow label{flex:0 0 168px;font-size:12.5px;color:var(--mut)}
+  .maprow select{flex:1;padding:7px 9px;border:1px solid var(--line);border-radius:6px;font:13px var(--mono);background:#fff;color:var(--ink)}
+  .maprow select:focus{outline:2px solid var(--cobalt);outline-offset:-1px}
+
+  .opts{margin-top:22px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 20px;display:flex;gap:26px;flex-wrap:wrap;align-items:center}
+  .opt{display:flex;align-items:center;gap:8px;font-size:13.5px}
+  .opt input{accent-color:var(--cobalt);width:15px;height:15px}
+  .opt .hint{color:var(--mut);font-size:12px}
+
+  .runbar{margin-top:22px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  button{border:0;border-radius:8px;padding:11px 22px;font-size:14.5px;font-weight:600;cursor:pointer;transition:.15s}
+  .primary{background:var(--cobalt);color:#fff}
+  .primary:hover{background:#1d33b8}
+  .primary:disabled{background:#c6cbe0;cursor:not-allowed}
+  .ghost{background:transparent;color:var(--cobalt);border:1px solid var(--cobalt)}
+  .ghost:hover{background:var(--cobalt-soft)}
+  .status{font-size:13px;color:var(--mut);font-family:var(--mono)}
+
+  /* results */
+  #results{display:none;margin-top:30px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  @media(max-width:760px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .stat .n{font:600 26px var(--mono);letter-spacing:-.02em}
+  .stat .l{font-size:12px;color:var(--mut);margin-top:2px}
+  .stat.green .n{color:var(--green)}
+  .stat.red .n{color:var(--red)}
+  .stat.blue .n{color:var(--cobalt)}
+
+  /* signature: match funnel bar */
+  .funnel{height:34px;border-radius:8px;overflow:hidden;display:flex;border:1px solid var(--line);margin-bottom:8px}
+  .funnel div{display:flex;align-items:center;justify-content:center;font:600 11.5px var(--mono);color:#fff;white-space:nowrap;overflow:hidden;transition:width .6s ease}
+  .f-email{background:var(--cobalt)}
+  .f-phone{background:#5b8def}
+  .f-tail{background:#9db6f5;color:#1d2a55}
+  .f-no{background:#e6e9f0;color:var(--mut)}
+  .legend{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-bottom:22px}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+
+  .tablebar{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:10px}
+  .filters button{padding:6px 13px;font-size:12.5px;font-weight:500;background:#fff;border:1px solid var(--line);color:var(--mut);margin-right:6px}
+  .filters button.active{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .twrap{background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:auto;max-height:480px}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th{position:sticky;top:0;background:#fafbfd;border-bottom:1px solid var(--line);text-align:left;padding:9px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);white-space:nowrap}
+  td{border-bottom:1px solid #f0f2f6;padding:8px 12px;white-space:nowrap;font-family:var(--mono);font-size:12.5px}
+  .pill{display:inline-block;padding:2px 9px;border-radius:20px;font:600 11px var(--mono)}
+  .pill.yes{background:var(--green-soft);color:var(--green)}
+  .pill.no{background:var(--red-soft);color:var(--red)}
+  .via{color:var(--mut);font-size:11px}
+  .note{margin-top:10px;font-size:12px;color:var(--mut)}
+  .err{margin-top:14px;background:var(--red-soft);color:var(--red);border-radius:8px;padding:10px 14px;font-size:13px;display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>Attendance Matcher <span class="x">Zoom × Lead Data</span></h1>
+    <div class="sub">email → phone (+CC) → phone (no CC) → last-digits fallback</div>
+  </div>
+</header>
+
+<div class="wrap">
+
+  <div class="grid">
+    <!-- MAIN DATA -->
+    <div class="card">
+      <h2><span class="step">1</span>Main data (leads / registrants)</h2>
+      <div class="drop" id="dropMain">
+        <b>Drop CSV here or click to browse</b>
+        <small>Your master list — must contain email + phone columns</small>
+      </div>
+      <input type="file" id="fileMain" accept=".csv">
+      <div class="maps" id="mapsMain">
+        <div class="maprow"><label>Email column</label><select id="mMainEmail"></select></div>
+        <div class="maprow"><label>Phone with country code</label><select id="mMainPhoneCC"></select></div>
+        <div class="maprow"><label>Phone without country code</label><select id="mMainPhone"></select></div>
+      </div>
+    </div>
+
+    <!-- ATTENDEE REPORT -->
+    <div class="card">
+      <h2><span class="step">2</span>Zoom attendee report</h2>
+      <div class="drop" id="dropAtt">
+        <b>Drop CSV here or click to browse</b>
+        <small>Exported attendee report with Total Time (minutes)</small>
+      </div>
+      <input type="file" id="fileAtt" accept=".csv">
+      <div class="maps" id="mapsAtt">
+        <div class="maprow"><label>Email column</label><select id="mAttEmail"></select></div>
+        <div class="maprow"><label>Phone column</label><select id="mAttPhone"></select></div>
+        <div class="maprow"><label>Total time column</label><select id="mAttTime"></select></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="opts">
+    <div class="opt">
+      <input type="checkbox" id="optTail" checked>
+      <label for="optTail">Last-9-digit fallback <span class="hint">— catches phones where one file has a country code and the other doesn't</span></label>
+    </div>
+    <div class="opt">
+      <input type="checkbox" id="optSum" checked>
+      <label for="optSum">Sum time across rejoin rows <span class="hint">— if one person appears multiple times in the Zoom report</span></label>
+    </div>
+  </div>
+
+  <div class="runbar">
+    <button class="primary" id="btnRun" disabled>Match attendance</button>
+    <button class="ghost" id="btnDownload" style="display:none">Download matched CSV</button>
+    <span class="status" id="status">Waiting for both files…</span>
+  </div>
+  <div class="err" id="err"></div>
+
+  <!-- RESULTS -->
+  <div id="results">
+    <div class="stats">
+      <div class="stat"><div class="n" id="sTotal">0</div><div class="l">Total leads in main data</div></div>
+      <div class="stat green"><div class="n" id="sYes">0</div><div class="l">Attended</div></div>
+      <div class="stat red"><div class="n" id="sNo">0</div><div class="l">Did not attend</div></div>
+      <div class="stat blue"><div class="n" id="sAvg">0</div><div class="l">Avg minutes (attendees)</div></div>
+    </div>
+
+    <div class="funnel" id="funnel"></div>
+    <div class="legend">
+      <span><i style="background:var(--cobalt)"></i>Matched by email</span>
+      <span><i style="background:#5b8def"></i>Matched by exact phone</span>
+      <span><i style="background:#9db6f5"></i>Matched by last digits</span>
+      <span><i style="background:#e6e9f0"></i>No match</span>
+    </div>
+
+    <div class="tablebar">
+      <div class="filters">
+        <button class="active" data-f="all">All</button>
+        <button data-f="yes">Attended</button>
+        <button data-f="no">Not attended</button>
+      </div>
+      <span class="status" id="shown"></span>
+    </div>
+    <div class="twrap">
+      <table>
+        <thead><tr><th>Email</th><th>Name</th><th>Phone (+CC)</th><th>Phone</th><th>Attended</th><th>Time (min)</th><th>Matched by</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <p class="note">Preview shows key columns; the downloaded CSV keeps <b>every original column</b> of your main data, plus <b>Attended</b>, <b>Time in Session (minutes)</b> and <b>Matched By</b>.</p>
+  </div>
+
+</div>
+
+<script>
+let mainData=null, attData=null, mainHeaders=[], attHeaders=[], matched=null, currentFilter='all';
+
+const $=id=>document.getElementById(id);
+const norm=e=>(e==null?'':String(e)).trim().toLowerCase();
+const digits=p=>(p==null?'':String(p)).replace(/\D/g,'');
+
+/* ---------- file loading ---------- */
+function wireDrop(dropId, inputId, onLoad){
+  const drop=$(dropId), input=$(inputId);
+  drop.addEventListener('click',()=>input.click());
+  drop.addEventListener('dragover',e=>{e.preventDefault();drop.classList.add('over')});
+  drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+  drop.addEventListener('drop',e=>{e.preventDefault();drop.classList.remove('over');if(e.dataTransfer.files[0])parse(e.dataTransfer.files[0],drop,onLoad)});
+  input.addEventListener('change',e=>{if(e.target.files[0])parse(e.target.files[0],drop,onLoad)});
+}
+function parse(file,drop,onLoad){
+  Papa.parse(file,{header:true,skipEmptyLines:'greedy',transformHeader:h=>h.trim(),complete:res=>{
+    if(!res.data.length){showErr('“'+file.name+'” parsed to zero rows. Check that it is a valid CSV.');return}
+    drop.classList.add('loaded');
+    drop.innerHTML='<b>'+file.name+'</b><small>'+res.data.length.toLocaleString()+' rows · click to replace</small>';
+    onLoad(res.data,res.meta.fields);
+  },error:e=>showErr('Could not read '+file.name+': '+e.message)});
+}
+function showErr(msg){const e=$('err');e.textContent=msg;e.style.display='block'}
+function clearErr(){$('err').style.display='none'}
+
+/* ---------- column auto-detection ---------- */
+function fillSelect(sel,headers,guesses){
+  sel.innerHTML=headers.map(h=>'<option value="'+h.replace(/"/g,'&quot;')+'">'+h+'</option>').join('');
+  const low=headers.map(h=>h.toLowerCase());
+  for(const g of guesses){
+    const i=low.findIndex(h=>h===g)!==-1?low.findIndex(h=>h===g):low.findIndex(h=>h.includes(g));
+    if(i!==-1){sel.selectedIndex=i;return}
+  }
+}
+wireDrop('dropMain','fileMain',(rows,headers)=>{
+  mainData=rows;mainHeaders=headers;clearErr();
+  fillSelect($('mMainEmail'),headers,['email','e-mail','mail']);
+  fillSelect($('mMainPhoneCC'),headers,['phone_number','phone number','full phone','phone']);
+  fillSelect($('mMainPhone'),headers,['number','phone without','local']);
+  $('mapsMain').classList.add('show');ready();
+});
+wireDrop('dropAtt','fileAtt',(rows,headers)=>{
+  attData=rows;attHeaders=headers;clearErr();
+  fillSelect($('mAttEmail'),headers,['email','e-mail']);
+  fillSelect($('mAttPhone'),headers,['phone','mobile']);
+  fillSelect($('mAttTime'),headers,['total time','time (minutes)','duration','minutes']);
+  $('mapsAtt').classList.add('show');ready();
+});
+function ready(){
+  const ok=mainData&&attData;
+  $('btnRun').disabled=!ok;
+  $('status').textContent=ok?'Ready — review the column mapping, then run.':'Waiting for both files…';
+}
+
+/* ---------- matching ---------- */
+$('btnRun').addEventListener('click',()=>{
+  clearErr();
+  const cME=$('mMainEmail').value, cMCC=$('mMainPhoneCC').value, cMP=$('mMainPhone').value;
+  const cAE=$('mAttEmail').value, cAP=$('mAttPhone').value, cAT=$('mAttTime').value;
+  const useTail=$('optTail').checked, sumRejoins=$('optSum').checked;
+  const TAIL=9;
+
+  // Aggregate attendee rows into lookup maps.
+  // rec = {time, used:false}
+  const emailMap=new Map(), phoneMap=new Map(), tailMap=new Map();
+  const put=(map,key,time)=>{
+    if(!key)return;
+    if(map.has(key)){const r=map.get(key); r.time=sumRejoins?r.time+time:Math.max(r.time,time);}
+    else map.set(key,{time:time});
+  };
+  for(const row of attData){
+    const t=parseFloat(row[cAT]); const time=isNaN(t)?0:t;
+    const e=norm(row[cAE]); const p=digits(row[cAP]);
+    put(emailMap,e,time);
+    put(phoneMap,p,time);
+    if(p.length>=TAIL)put(tailMap,p.slice(-TAIL),time);
+  }
+
+  let yes=0,byEmail=0,byPhone=0,byTail=0,totalMin=0;
+  matched=mainData.map(row=>{
+    const e=norm(row[cME]), p1=digits(row[cMCC]), p2=digits(row[cMP]);
+    let rec=null, via='';
+    if(e&&emailMap.has(e)){rec=emailMap.get(e);via='Email';byEmail++;}
+    else if(p1&&phoneMap.has(p1)){rec=phoneMap.get(p1);via='Phone (+CC)';byPhone++;}
+    else if(p2&&phoneMap.has(p2)){rec=phoneMap.get(p2);via='Phone';byPhone++;}
+    else if(useTail){
+      const t1=p1.length>=TAIL?p1.slice(-TAIL):null, t2=p2.length>=TAIL?p2.slice(-TAIL):null;
+      if(t1&&tailMap.has(t1)){rec=tailMap.get(t1);via='Last '+TAIL+' digits';byTail++;}
+      else if(t2&&tailMap.has(t2)){rec=tailMap.get(t2);via='Last '+TAIL+' digits';byTail++;}
+    }
+    const out={...row};
+    if(rec){yes++;totalMin+=rec.time;
+      out['Attended']='Yes';out['Time in Session (minutes)']=rec.time;out['Matched By']=via;
+    }else{
+      out['Attended']='No';out['Time in Session (minutes)']='';out['Matched By']='';
+    }
+    return out;
+  });
+
+  // stats
+  const total=matched.length,no=total-yes;
+  $('sTotal').textContent=total.toLocaleString();
+  $('sYes').textContent=yes.toLocaleString()+' ('+(total?Math.round(yes/total*100):0)+'%)';
+  $('sNo').textContent=no.toLocaleString();
+  $('sAvg').textContent=yes?Math.round(totalMin/yes):0;
+
+  // funnel
+  const f=$('funnel');f.innerHTML='';
+  const seg=(cls,n,label)=>{if(!n)return;const d=document.createElement('div');d.className=cls;d.style.width=(n/total*100)+'%';d.textContent=n>=total*0.06?label+' '+n:'';d.title=label+': '+n;f.appendChild(d)};
+  seg('f-email',byEmail,'email');seg('f-phone',byPhone,'phone');seg('f-tail',byTail,'tail');seg('f-no',no,'no match');
+
+  currentFilter='all';
+  document.querySelectorAll('.filters button').forEach(b=>b.classList.toggle('active',b.dataset.f==='all'));
+  renderTable();
+  $('results').style.display='block';
+  $('btnDownload').style.display='inline-block';
+  $('status').textContent='Done in-browser — nothing was uploaded anywhere.';
+  $('results').scrollIntoView({behavior:'smooth',block:'start'});
+});
+
+/* ---------- table ---------- */
+function renderTable(){
+  const cME=$('mMainEmail').value, cMCC=$('mMainPhoneCC').value, cMP=$('mMainPhone').value;
+  const nameCol=mainHeaders.find(h=>h.toLowerCase().includes('name'))||null;
+  const rows=matched.filter(r=>currentFilter==='all'||(currentFilter==='yes'?r['Attended']==='Yes':r['Attended']==='No'));
+  const MAX=500;
+  const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  $('tbody').innerHTML=rows.slice(0,MAX).map(r=>
+    '<tr><td>'+esc(r[cME])+'</td><td>'+esc(nameCol?r[nameCol]:'')+'</td><td>'+esc(r[cMCC])+'</td><td>'+esc(r[cMP])+
+    '</td><td><span class="pill '+(r['Attended']==='Yes'?'yes':'no')+'">'+r['Attended']+'</span></td><td>'+esc(r['Time in Session (minutes)'])+
+    '</td><td class="via">'+esc(r['Matched By'])+'</td></tr>').join('');
+  $('shown').textContent=rows.length>MAX?('showing 500 of '+rows.length.toLocaleString()+' — full data in the CSV export'):(rows.length.toLocaleString()+' rows');
+}
+document.querySelectorAll('.filters button').forEach(b=>b.addEventListener('click',()=>{
+  currentFilter=b.dataset.f;
+  document.querySelectorAll('.filters button').forEach(x=>x.classList.toggle('active',x===b));
+  renderTable();
+}));
+
+/* ---------- export ---------- */
+$('btnDownload').addEventListener('click',()=>{
+  const cols=[...mainHeaders,'Attended','Time in Session (minutes)','Matched By'];
+  const csv=Papa.unparse({fields:cols,data:matched.map(r=>cols.map(c=>r[c]??''))});
+  const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='main_data_with_attendance.csv';
+  a.click();URL.revokeObjectURL(a.href);
+});
+</script>
+</body>
+</html>
